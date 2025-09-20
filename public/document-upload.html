@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document Upload - Reverse Bidding</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .container {
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            padding: 40px;
+            width: 90%;
+            max-width: 800px;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+            padding-bottom: 20px;
+            border-bottom: 2px solid #f0f0f0;
+        }
+
+        .header h1 {
+            color: #333;
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+
+        .header p {
+            color: #666;
+            font-size: 1.1em;
+        }
+
+        .session-info {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 30px;
+            border-left: 4px solid #007bff;
+        }
+
+        .session-info h3 {
+            color: #333;
+            margin-bottom: 10px;
+        }
+
+        .session-info p {
+            color: #666;
+            margin-bottom: 5px;
+        }
+
+        .deadline-warning {
+            background: #fff3cd;
+            border: 1px solid #ffeaa7;
+            border-radius: 10px;
+            padding: 15px;
+            margin-bottom: 30px;
+            text-align: center;
+        }
+
+        .deadline-warning strong {
+            color: #d63031;
+        }
+
+        .form-group {
+            margin-bottom: 25px;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 600;
+            color: #333;
+        }
+
+        .form-group select,
+        .form-group input[type="file"] {
+            width: 100%;
+            padding: 12px;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 16px;
+            transition: border-color 0.3s;
+        }
+
+        .form-group select:focus,
+        .form-group input[type="file"]:focus {
+            outline: none;
+            border-color: #007bff;
+        }
+
+        .file-info {
+            background: #f8f9fa;
+            border-radius: 8px;
+            padding: 15px;
+            margin-top: 10px;
+            font-size: 14px;
+            color: #666;
+        }
+
+        .btn {
+            background: linear-gradient(45deg, #007bff, #0056b3);
+            color: white;
+            padding: 15px 30px;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.3s, box-shadow 0.3s;
+            width: 100%;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(0,123,255,0.3);
+        }
+
+        .btn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+
+        .progress {
+            display: none;
+            width: 100%;
+            height: 6px;
+            background: #f0f0f0;
+            border-radius: 3px;
+            margin-top: 15px;
+            overflow: hidden;
+        }
+
+        .progress-bar {
+            height: 100%;
+            background: linear-gradient(45deg, #28a745, #20c997);
+            width: 0%;
+            transition: width 0.3s;
+        }
+
+        .message {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 8px;
+            text-align: center;
+            font-weight: 600;
+        }
+
+        .message.success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+
+        .message.error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+
+        .uploaded-docs {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 20px;
+            margin-top: 30px;
+        }
+
+        .uploaded-docs h3 {
+            color: #333;
+            margin-bottom: 15px;
+        }
+
+        .doc-item {
+            background: white;
+            border-radius: 8px;
+            padding: 15px;
+            margin-bottom: 10px;
+            border-left: 4px solid #28a745;
+            display: flex;
+            justify-content: between;
+            align-items: center;
+        }
+
+        .doc-item .doc-info {
+            flex-grow: 1;
+        }
+
+        .doc-item .doc-status {
+            padding: 5px 10px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+
+        .doc-status.pending {
+            background: #fff3cd;
+            color: #856404;
+        }
+
+        .doc-status.verified {
+            background: #d4edda;
+            color: #155724;
+        }
+
+        .doc-status.rejected {
+            background: #f8d7da;
+            color: #721c24;
+        }
+
+        .required-docs {
+            background: #e3f2fd;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 30px;
+        }
+
+        .required-docs h3 {
+            color: #1976d2;
+            margin-bottom: 15px;
+        }
+
+        .required-docs ul {
+            list-style: none;
+            padding-left: 0;
+        }
+
+        .required-docs li {
+            padding: 8px 0;
+            border-bottom: 1px solid #e0e0e0;
+            color: #333;
+        }
+
+        .required-docs li:last-child {
+            border-bottom: none;
+        }
+
+        .required-docs li::before {
+            content: "📄";
+            margin-right: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📄 Document Upload</h1>
+            <p>Upload required documents to validate your bid</p>
+        </div>
+
+        <div class="session-info">
+            <h3 id="sessionTitle">Loading session information...</h3>
+            <p><strong>Session ID:</strong> <span id="sessionId">-</span></p>
+            <p><strong>Your Rank:</strong> <span id="bidderRank">-</span></p>
+            <p><strong>Your Lowest Bid:</strong> ₹<span id="lowestBid">-</span></p>
+        </div>
+
+        <div class="deadline-warning">
+            <p><strong>⏰ Upload Deadline:</strong> <span id="deadline">-</span></p>
+            <p>You have <strong><span id="timeRemaining">-</span></strong> remaining to upload documents</p>
+        </div>
+
+        <div class="required-docs">
+            <h3>📋 Required Documents</h3>
+            <ul>
+                <li>PAN Card (Clear photo/scan)</li>
+                <li>GST Certificate</li>
+                <li>Aadhar Card</li>
+                <li>Bank Account Details</li>
+                <li>Company Registration (if applicable)</li>
+            </ul>
+            <p style="margin-top: 15px; color: #666; font-size: 14px;">
+                <strong>Note:</strong> All documents must be clear and readable. Maximum file size: 10MB per document.
+                Accepted formats: JPG, PNG, PDF
+            </p>
+        </div>
+
+        <form id="uploadForm">
+            <div class="form-group">
+                <label for="documentType">Document Type</label>
+                <select id="documentType" name="documentType" required>
+                    <option value="">Select Document Type</option>
+                    <option value="PAN_CARD">PAN Card</option>
+                    <option value="GST_CERTIFICATE">GST Certificate</option>
+                    <option value="AADHAR_CARD">Aadhar Card</option>
+                    <option value="BANK_DETAILS">Bank Account Details</option>
+                    <option value="COMPANY_REGISTRATION">Company Registration</option>
+                    <option value="OTHER">Other</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="documentFile">Choose Document File</label>
+                <input type="file" id="documentFile" name="documentFile" accept=".jpg,.jpeg,.png,.pdf" required>
+                <div class="file-info">
+                    📁 Supported formats: JPG, PNG, PDF (Max size: 10MB)
+                </div>
+            </div>
+
+            <button type="submit" class="btn" id="uploadBtn">
+                📤 Upload Document
+            </button>
+
+            <div class="progress" id="uploadProgress">
+                <div class="progress-bar" id="progressBar"></div>
+            </div>
+        </form>
+
+        <div id="message"></div>
+
+        <div class="uploaded-docs" id="uploadedDocs" style="display: none;">
+            <h3>📄 Your Uploaded Documents</h3>
+            <div id="docsList"></div>
+        </div>
+    </div>
+
+    <script>
+        let currentRequestId = null;
+
+        // Get URL parameters
+        const urlParams = new URLSearchParams(window.location.search);
+        const token = urlParams.get('token');
+        const requestId = urlParams.get('requestId');
+
+        if (!token || !requestId) {
+            showMessage('Invalid upload link. Please use the link provided after the bidding session.', 'error');
+        } else {
+            currentRequestId = requestId;
+            loadDocumentRequest();
+        }
+
+        async function loadDocumentRequest() {
+            try {
+                const response = await fetch(`/documents/request/${requestId}`, {
+                    headers: {
+                        'Authorization': `Bearer ${token}`
+                    }
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    displayRequestInfo(data);
+                    loadUploadedDocuments();
+                } else {
+                    showMessage('Failed to load document request information.', 'error');
+                }
+            } catch (error) {
+                showMessage('Error loading request information.', 'error');
+            }
+        }
+
+        function displayRequestInfo(request) {
+            document.getElementById('sessionTitle').textContent = request.session.title;
+            document.getElementById('sessionId').textContent = request.session.id;
+            document.getElementById('bidderRank').textContent = `#${request.rank}`;
+            document.getElementById('lowestBid').textContent = request.lowestBidAmount.toLocaleString();
+            
+            const deadline = new Date(request.deadline);
+            document.getElementById('deadline').textContent = deadline.toLocaleString();
+            
+            // Calculate time remaining
+            const now = new Date();
+            const timeLeft = deadline - now;
+            
+            if (timeLeft > 0) {
+                const days = Math.floor(timeLeft / (1000 * 60 * 60 * 24));
+                const hours = Math.floor((timeLeft % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+                document.getElementById('timeRemaining').textContent = `${days} days, ${hours} hours`;
+            } else {
+                document.getElementById('timeRemaining').textContent = 'EXPIRED';
+                document.getElementById('uploadBtn').disabled = true;
+                showMessage('Document upload deadline has passed.', 'error');
+            }
+        }
+
+        async function loadUploadedDocuments() {
+            try {
+                const response = await fetch('/documents/my-documents', {
+                    headers: {
+                        'Authorization': `Bearer ${token}`
+                    }
+                });
+
+                if (response.ok) {
+                    const documents = await response.json();
+                    const requestDocs = documents.filter(doc => doc.requestId === currentRequestId);
+                    
+                    if (requestDocs.length > 0) {
+                        displayUploadedDocuments(requestDocs);
+                    }
+                }
+            } catch (error) {
+                console.error('Error loading uploaded documents:', error);
+            }
+        }
+
+        function displayUploadedDocuments(documents) {
+            const docsContainer = document.getElementById('uploadedDocs');
+            const docsList = document.getElementById('docsList');
+            
+            docsList.innerHTML = documents.map(doc => `
+                <div class="doc-item">
+                    <div class="doc-info">
+                        <strong>${doc.documentType.replace('_', ' ')}</strong><br>
+                        <small>${doc.originalName} - ${(doc.fileSize / 1024).toFixed(1)} KB</small><br>
+                        <small>Uploaded: ${new Date(doc.createdAt).toLocaleString()}</small>
+                    </div>
+                    <div class="doc-status ${doc.verificationStatus.toLowerCase()}">
+                        ${doc.verificationStatus}
+                    </div>
+                </div>
+            `).join('');
+            
+            docsContainer.style.display = 'block';
+        }
+
+        document.getElementById('uploadForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const formData = new FormData();
+            const fileInput = document.getElementById('documentFile');
+            const documentType = document.getElementById('documentType').value;
+            
+            if (!fileInput.files[0]) {
+                showMessage('Please select a file to upload.', 'error');
+                return;
+            }
+            
+            formData.append('file', fileInput.files[0]);
+            formData.append('documentType', documentType);
+            formData.append('requestId', currentRequestId);
+            
+            const uploadBtn = document.getElementById('uploadBtn');
+            const progress = document.getElementById('uploadProgress');
+            const progressBar = document.getElementById('progressBar');
+            
+            uploadBtn.disabled = true;
+            uploadBtn.textContent = 'Uploading...';
+            progress.style.display = 'block';
+            
+            try {
+                const xhr = new XMLHttpRequest();
+                
+                xhr.upload.addEventListener('progress', (e) => {
+                    if (e.lengthComputable) {
+                        const percentComplete = (e.loaded / e.total) * 100;
+                        progressBar.style.width = percentComplete + '%';
+                    }
+                });
+                
+                xhr.onload = function() {
+                    if (xhr.status === 201) {
+                        showMessage('Document uploaded successfully!', 'success');
+                        loadUploadedDocuments();
+                        document.getElementById('uploadForm').reset();
+                    } else {
+                        const error = JSON.parse(xhr.responseText);
+                        showMessage(error.message || 'Upload failed', 'error');
+                    }
+                    
+                    uploadBtn.disabled = false;
+                    uploadBtn.textContent = '📤 Upload Document';
+                    progress.style.display = 'none';
+                    progressBar.style.width = '0%';
+                };
+                
+                xhr.onerror = function() {
+                    showMessage('Upload failed. Please try again.', 'error');
+                    uploadBtn.disabled = false;
+                    uploadBtn.textContent = '📤 Upload Document';
+                    progress.style.display = 'none';
+                };
+                
+                xhr.open('POST', '/documents/upload');
+                xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+                xhr.send(formData);
+                
+            } catch (error) {
+                showMessage('Upload failed. Please try again.', 'error');
+                uploadBtn.disabled = false;
+                uploadBtn.textContent = '📤 Upload Document';
+                progress.style.display = 'none';
+            }
+        });
+
+        function showMessage(text, type) {
+            const messageDiv = document.getElementById('message');
+            messageDiv.textContent = text;
+            messageDiv.className = `message ${type}`;
+            messageDiv.style.display = 'block';
+            
+            if (type === 'success') {
+                setTimeout(() => {
+                    messageDiv.style.display = 'none';
+                }, 5000);
+            }
+        }
+    </script>
+</body>
+</html>

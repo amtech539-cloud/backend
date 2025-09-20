@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Reverse Bidding System - Bidder Interface</title>
+    <script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; }
+        .section { margin: 20px 0; padding: 15px; border: 1px solid #ddd; border-radius: 5px; }
+        .hidden { display: none; }
+        .error { color: red; }
+        .success { color: green; }
+        #live-updates { height: 300px; overflow-y: scroll; border: 1px solid #ccc; padding: 10px; background: #f9f9f9; }
+        .bid-item { padding: 5px; margin: 5px 0; background: white; border-radius: 3px; }
+        input, button { margin: 5px; padding: 8px; }
+        button { background: #007bff; color: white; border: none; border-radius: 3px; cursor: pointer; }
+        button:hover { background: #0056b3; }
+    </style>
+</head>
+<body>
+    <h1>🎯 Reverse Bidding System</h1>
+    
+    <!-- Step 1: Get Session Info -->
+    <div class="section" id="session-step">
+        <h3>Enter Session ID</h3>
+        <input type="text" id="sessionId" placeholder="Session ID from URL" />
+        <button onclick="loadSession()">Load Session</button>
+        <div id="session-error" class="error"></div>
+    </div>
+
+    <!-- Step 2: Verify Bidder -->
+    <div class="section hidden" id="verify-step">
+        <h3>Verify Your Identity</h3>
+        <div id="session-info"></div>
+        <input type="email" id="email" placeholder="Your Email" />
+        <input type="text" id="phone" placeholder="Your Phone Number" />
+        <button onclick="verifyAndJoin()">Join Bidding Session</button>
+        <div id="verify-error" class="error"></div>
+    </div>
+
+    <!-- Step 3: Bidding Interface -->
+    <div class="section hidden" id="bidding-step">
+        <h3>🔴 Live Bidding Session</h3>
+        <div id="bidder-info" class="success"></div>
+        
+        <div>
+            <h4>Place Your Bid</h4>
+            <input type="number" id="bidAmount" placeholder="Enter bid amount" step="0.01" />
+            <button onclick="placeBid()">Place Bid</button>
+            <div id="bid-error" class="error"></div>
+        </div>
+
+        <div>
+            <h4>Live Updates</h4>
+            <div id="connection-status">Connecting...</div>
+            <div id="live-updates"></div>
+        </div>
+    </div>
+
+    <script>
+        let socket = null;
+        let currentSession = null;
+        let currentBidder = null;
+
+        // Step 1: Load Session Information
+        async function loadSession() {
+            const sessionId = document.getElementById('sessionId').value.trim();
+            if (!sessionId) {
+                showError('session-error', 'Please enter a session ID');
+                return;
+            }
+
+            try {
+                const response = await fetch(`http://localhost:3000/sessions/${sessionId}/info`);
+                const data = await response.json();
+                
+                if (response.ok) {
+                    currentSession = data;
+                    displaySessionInfo(data);
+                    document.getElementById('session-step').classList.add('hidden');
+                    document.getElementById('verify-step').classList.remove('hidden');
+                } else {
+                    showError('session-error', data.message || 'Session not found');
+                }
+            } catch (error) {
+                showError('session-error', 'Failed to connect to server');
+            }
+        }
+
+        // Step 2: Verify and Join Session
+        async function verifyAndJoin() {
+            const email = document.getElementById('email').value.trim();
+            const phone = document.getElementById('phone').value.trim();
+            
+            if (!email || !phone) {
+                showError('verify-error', 'Please enter both email and phone number');
+                return;
+            }
+
+            try {
+                const response = await fetch(`http://localhost:3000/bidders/verify-and-join/${currentSession.id}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email, phone })
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    currentBidder = data.bidder;
+                    document.getElementById('verify-step').classList.add('hidden');
+                    document.getElementById('bidding-step').classList.remove('hidden');
+                    document.getElementById('bidder-info').textContent = 
+                        `✅ Welcome ${data.registeredBidder.name}! You have joined the session.`;
+                    
+                    // Connect to WebSocket
+                    connectWebSocket();
+                } else {
+                    showError('verify-error', data.message || 'Verification failed');
+                }
+            } catch (error) {
+                showError('verify-error', 'Failed to verify credentials');
+            }
+        }
+
+        // Step 3: Place Bid
+        async function placeBid() {
+            const amount = parseFloat(document.getElementById('bidAmount').value);
+            
+            if (!amount || amount <= 0) {
+                showError('bid-error', 'Please enter a valid bid amount');
+                return;
+            }
+
+            try {
+                const response = await fetch('http://localhost:3000/bids', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        sessionId: currentSession.id,
+                        bidderId: currentBidder.id,
+                        amount: amount
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    document.getElementById('bidAmount').value = '';
+                    showError('bid-error', ''); // Clear error
+                } else {
+                    showError('bid-error', data.message || 'Failed to place bid');
+                }
+            } catch (error) {
+                showError('bid-error', 'Failed to place bid');
+            }
+        }
+
+        // WebSocket Connection
+        function connectWebSocket() {
+            socket = io('http://localhost:3000');
+            const statusDiv = document.getElementById('connection-status');
+            
+            socket.on('connect', () => {
+                statusDiv.textContent = '� Connected';
+                statusDiv.style.color = 'green';
+                
+                // Join the session
+                socket.emit('join_session', {
+                    sessionId: currentSession.id,
+                    bidderId: currentBidder.id
+                });
+            });
+
+            socket.on('disconnect', () => {
+                statusDiv.textContent = '� Disconnected';
+                statusDiv.style.color = 'red';
+            });
+
+            socket.on('joined_session', (data) => {
+                addUpdate('✅ Connected to live session');
+            });
+
+            socket.on('new_bid', (data) => {
+                addUpdate(`💰 ${data.bidderName}: $${data.amount}`, 'bid-item');
+            });
+
+            socket.on('bidder_joined', (data) => {
+                addUpdate(`👤 ${data.bidderName} joined (${data.biddersCount} total)`);
+            });
+
+            socket.on('session_status_changed', (data) => {
+                addUpdate(`🎯 Session ${data.status}`);
+            });
+
+            socket.on('error', (data) => {
+                addUpdate(`❌ ${data.message}`, 'error');
+            });
+        }
+
+        // Utility Functions
+        function displaySessionInfo(session) {
+            document.getElementById('session-info').innerHTML = `
+                <h4>${session.title}</h4>
+                <p><strong>Status:</strong> ${session.status}</p>
+                <p><strong>Base Price:</strong> $${session.basePrice}</p>
+                <p><strong>Bidders:</strong> ${session.biddersCount}</p>
+                <p><strong>Total Bids:</strong> ${session.bidsCount}</p>
+                ${session.description ? `<p><strong>Description:</strong> ${session.description}</p>` : ''}
+            `;
+        }
+
+        function showError(elementId, message) {
+            document.getElementById(elementId).textContent = message;
+        }
+
+        function addUpdate(message, className = '') {
+            const updatesDiv = document.getElementById('live-updates');
+            const div = document.createElement('div');
+            div.className = className;
+            div.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            updatesDiv.appendChild(div);
+            updatesDiv.scrollTop = updatesDiv.scrollHeight;
+        }
+    </script>
+</body>
+</html>

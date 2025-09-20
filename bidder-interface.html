@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Bidder Interface - Reverse Bidding System</title>
+    <script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; }
+        .section { margin: 20px 0; padding: 15px; border: 1px solid #ddd; border-radius: 5px; }
+        .hidden { display: none; }
+        .error { color: red; }
+        .success { color: green; }
+        .status-active { color: green; font-weight: bold; }
+        .status-completed { color: #666; }
+        .status-cancelled { color: red; }
+        .status-pending { color: orange; }
+        #live-updates { height: 300px; overflow-y: scroll; border: 1px solid #ccc; padding: 10px; background: #f9f9f9; }
+        .bid-item { padding: 5px; margin: 5px 0; background: white; border-radius: 3px; }
+        input, button { margin: 5px; padding: 8px; }
+        button { background: #007bff; color: white; border: none; border-radius: 3px; cursor: pointer; }
+        button:hover { background: #0056b3; }
+        .loading { text-align: center; padding: 20px; }
+        .session-header { background: #e9ecef; padding: 15px; border-radius: 5px; margin-bottom: 20px; }
+    </style>
+</head>
+<body>
+    <div id="loading" class="loading">
+        <h2>🔄 Loading Bidding Session...</h2>
+        <p>Please wait while we load the session details.</p>
+    </div>
+
+    <div id="main-content" class="hidden">
+        <div class="session-header">
+            <h1 id="session-title">🎯 Bidding Session</h1>
+            <div id="session-info"></div>
+        </div>
+        
+        <!-- Step 1: Verify Bidder -->
+        <div class="section" id="verify-step">
+            <h3>🔐 Join Bidding Session</h3>
+            <p>Please provide your details to join this bidding session:</p>
+            
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
+                <div>
+                    <input type="text" id="name" placeholder="Your Full Name" required />
+                </div>
+                <div>
+                    <input type="email" id="email" placeholder="Your Email Address" required />
+                </div>
+            </div>
+            
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
+                <div>
+                    <input type="text" id="phone" placeholder="Your Phone Number" required />
+                </div>
+                <div>
+                    <input type="text" id="companyName" placeholder="Company Name (Optional)" />
+                </div>
+            </div>
+            
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
+                <div>
+                    <input type="text" id="gstNumber" placeholder="GST Number (Optional)" />
+                </div>
+                <div>
+                    <input type="text" id="panNumber" placeholder="PAN Number (Optional)" />
+                </div>
+            </div>
+            
+            <button onclick="verifyAndJoin()">🚀 Join Bidding Session</button>
+            <div id="verify-error" class="error"></div>
+        </div>
+
+        <!-- Step 2: Bidding Interface -->
+        <div class="section hidden" id="bidding-step">
+            <h3>🔴 Live Bidding Session</h3>
+            <div id="bidder-info" class="success"></div>
+            
+            <div>
+                <h4>💰 Place Your Bid</h4>
+                <p>Current lowest bid: $<span id="current-lowest">-</span></p>
+                <input type="number" id="bidAmount" placeholder="Enter your bid amount" step="0.01" />
+                <textarea id="bidProposal" placeholder="Optional: Describe your proposal, delivery terms, etc." rows="3"></textarea>
+                <button onclick="placeBid()">📈 Place Bid</button>
+                <div id="bid-error" class="error"></div>
+                <p><small>💡 In reverse bidding, lowest bid wins! Include your proposal to stand out.</small></p>
+            </div>
+
+            <div>
+                <h4>📡 Live Updates</h4>
+                <div id="connection-status">🔄 Connecting...</div>
+                <div id="live-updates"></div>
+            </div>
+        </div>
+
+        <!-- Error States -->
+        <div class="section hidden" id="error-section">
+            <h3>❌ Error</h3>
+            <div id="error-message"></div>
+            <button onclick="location.reload()">🔄 Retry</button>
+        </div>
+    </div>
+
+    <script>
+        let socket = null;
+        let currentSession = null;
+        let currentBidder = null;
+        let sessionId = null;
+
+        // Get session ID from URL parameters
+        function getSessionIdFromUrl() {
+            const urlParams = new URLSearchParams(window.location.search);
+            return urlParams.get('sessionId');
+        }
+
+        // Initialize page
+        async function init() {
+            sessionId = getSessionIdFromUrl();
+            
+            if (!sessionId) {
+                showError('No session ID found in URL. Please use the correct link provided by the admin.');
+                return;
+            }
+
+            await loadSessionInfo();
+        }
+
+        // Load session information
+        async function loadSessionInfo() {
+            try {
+                const response = await fetch(`http://localhost:3000/sessions/${sessionId}/info`);
+                const data = await response.json();
+                
+                if (response.ok) {
+                    currentSession = data;
+                    displaySessionInfo(data);
+                    document.getElementById('loading').classList.add('hidden');
+                    document.getElementById('main-content').classList.remove('hidden');
+                } else {
+                    showError(data.message || 'Session not found or invalid');
+                }
+            } catch (error) {
+                showError('Failed to connect to server. Please check your internet connection.');
+            }
+        }
+
+        // Display session information
+        function displaySessionInfo(session) {
+            document.getElementById('session-title').textContent = `🎯 ${session.title}`;
+            
+            // Update current lowest bid display
+            const currentLowest = session.lowestBid || 'No bids yet';
+            document.getElementById('current-lowest').textContent = currentLowest;
+            
+            document.getElementById('session-info').innerHTML = `
+                <p><strong>📝 Description:</strong> ${session.description || 'No description'}</p>
+                ${session.requirements ? `<p><strong>� Requirements:</strong> ${session.requirements}</p>` : ''}
+                ${session.category ? `<p><strong>🏷️ Category:</strong> ${session.category}</p>` : ''}
+                ${session.estimatedBudget ? `<p><strong>💰 Estimated Budget:</strong> $${session.estimatedBudget}</p>` : ''}
+                ${session.minPrice ? `<p><strong>� Max Starting Price:</strong> $${session.minPrice} <small>(Bid BELOW this amount)</small></p>` : ''}
+                ${session.maxPrice ? `<p><strong>💸 Max Price:</strong> $${session.maxPrice}</p>` : ''}
+                <p><strong>📊 Status:</strong> <span class="status-${session.status.toLowerCase()}">${session.status}</span></p>
+                <p><strong>👥 Active Bidders:</strong> <span id="active-bidders-count">0</span></p>
+                <p><strong>📈 Total Bids:</strong> ${session.bidsCount || 0}</p>
+                ${session.deadline ? `<p><strong>⏰ Deadline:</strong> ${new Date(session.deadline).toLocaleString()}</p>` : ''}
+                ${session.maxBidders ? `<p><strong>� Max Bidders:</strong> ${session.maxBidders}</p>` : ''}
+                ${session.lowestBid ? `<p><strong>🏆 Current Lowest Bid:</strong> $${session.lowestBid}</p>` : ''}
+            `;
+
+            if (session.status !== 'ACTIVE') {
+                showError(`This bidding session is currently ${session.status}. You cannot place bids at this time.`);
+            }
+        }
+
+        // Verify and join session
+        async function verifyAndJoin() {
+            const name = document.getElementById('name').value.trim();
+            const email = document.getElementById('email').value.trim();
+            const phone = document.getElementById('phone').value.trim();
+            const companyName = document.getElementById('companyName').value.trim();
+            const gstNumber = document.getElementById('gstNumber').value.trim();
+            const panNumber = document.getElementById('panNumber').value.trim();
+            
+            if (!name || !email || !phone) {
+                showVerifyError('Please enter name, email, and phone number');
+                return;
+            }
+
+            const verificationData = {
+                name,
+                email,
+                phone,
+                companyName: companyName || undefined,
+                gstNumber: gstNumber || undefined,
+                panNumber: panNumber || undefined
+            };
+
+            try {
+                const response = await fetch(`http://localhost:3000/bidders/verify-and-join/${sessionId}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(verificationData)
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    currentBidder = data.bidder;
+                    document.getElementById('verify-step').classList.add('hidden');
+                    document.getElementById('bidding-step').classList.remove('hidden');
+                    document.getElementById('bidder-info').textContent = 
+                        `✅ Welcome ${data.bidder.name}! You have successfully joined the bidding session.`;
+                    
+                    // Connect to WebSocket for real-time updates
+                    connectWebSocket();
+                } else {
+                    showVerifyError(data.message || 'Failed to join session. Please try again.');
+                }
+            } catch (error) {
+                showVerifyError('Failed to verify credentials. Please try again.');
+            }
+        }
+
+        // Place bid
+        async function placeBid() {
+            const amount = parseFloat(document.getElementById('bidAmount').value);
+            const proposal = document.getElementById('bidProposal').value.trim();
+            
+            if (!amount || amount <= 0) {
+                showBidError('Please enter a valid bid amount greater than 0');
+                return;
+            }
+
+            try {
+                const bidData = {
+                    sessionId: sessionId,
+                    bidderId: currentBidder.id,
+                    amount: amount
+                };
+                
+                if (proposal) {
+                    bidData.proposal = proposal;
+                }
+
+                const response = await fetch('http://localhost:3000/bids', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(bidData)
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    document.getElementById('bidAmount').value = '';
+                    document.getElementById('bid-error').textContent = '';
+                    addUpdate(`✅ Your bid of $${amount} has been placed successfully!`, 'success');
+                } else {
+                    showBidError(data.message || 'Failed to place bid');
+                }
+            } catch (error) {
+                showBidError('Failed to place bid. Please try again.');
+            }
+        }
+
+        // WebSocket connection for real-time updates
+        function connectWebSocket() {
+            socket = io('http://localhost:3000');
+            const statusDiv = document.getElementById('connection-status');
+            
+            socket.on('connect', () => {
+                statusDiv.textContent = '🟢 Connected to live session';
+                statusDiv.style.color = 'green';
+                
+                // Join the session room
+                socket.emit('join_session', {
+                    sessionId: sessionId,
+                    bidderId: currentBidder.id
+                });
+            });
+
+            socket.on('disconnect', () => {
+                statusDiv.textContent = '🔴 Disconnected from live session';
+                statusDiv.style.color = 'red';
+            });
+
+            socket.on('joined_session', () => {
+                addUpdate('🎯 Connected to live bidding session');
+            });
+
+            socket.on('new_bid', (data) => {
+                const isMyBid = data.bidderId === currentBidder.id;
+                const bidText = isMyBid ? 
+                    `💰 You placed a bid: $${data.amount}` : 
+                    `💰 ${data.bidderName} bid: $${data.amount}`;
+                addUpdate(bidText, 'bid-item');
+            });
+
+            socket.on('bidder_joined', (data) => {
+                addUpdate(`👤 ${data.bidderName} joined the session (${data.activeBiddersCount} active bidders)`);
+                updateActiveBiddersCount(data.activeBiddersCount);
+            });
+
+            socket.on('bidder_left', (data) => {
+                addUpdate(`👋 ${data.bidderName} left the session (${data.activeBiddersCount} active bidders)`);
+                updateActiveBiddersCount(data.activeBiddersCount);
+            });
+
+            socket.on('session_status_changed', (data) => {
+                addUpdate(`🎯 Session status changed to: ${data.status}`);
+                if (data.status === 'COMPLETED') {
+                    addUpdate('🏁 Bidding session has ended!', 'success');
+                    if (data.stoppedByAdmin) {
+                        addUpdate('⚠️ Session was stopped by admin', 'error');
+                    }
+                }
+            });
+
+            socket.on('session_ended', (data) => {
+                addUpdate('🚪 Session ended. Connection will be closed.', 'error');
+                document.getElementById('connection-status').textContent = '🔴 Session Ended';
+                document.getElementById('connection-status').style.color = 'red';
+                // Disable bid form
+                document.getElementById('bidAmount').disabled = true;
+                document.getElementById('bidProposal').disabled = true;
+                document.querySelector('button[onclick="placeBid()"]').disabled = true;
+            });
+
+            socket.on('error', (data) => {
+                addUpdate(`❌ ${data.message}`, 'error');
+            });
+        }
+
+        // Update active bidders count display
+        function updateActiveBiddersCount(count) {
+            const countElement = document.getElementById('active-bidders-count');
+            if (countElement) {
+                countElement.textContent = count;
+            }
+        }
+
+        // Utility functions
+        function showError(message) {
+            document.getElementById('loading').classList.add('hidden');
+            document.getElementById('main-content').classList.add('hidden');
+            document.getElementById('error-section').classList.remove('hidden');
+            document.getElementById('error-message').textContent = message;
+        }
+
+        function showVerifyError(message) {
+            document.getElementById('verify-error').textContent = message;
+        }
+
+        function showBidError(message) {
+            document.getElementById('bid-error').textContent = message;
+        }
+
+        function addUpdate(message, className = '') {
+            const updatesDiv = document.getElementById('live-updates');
+            const div = document.createElement('div');
+            div.className = className;
+            div.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            updatesDiv.appendChild(div);
+            updatesDiv.scrollTop = updatesDiv.scrollHeight;
+        }
+
+        // Initialize when page loads
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>

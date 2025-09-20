@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Document Upload Test</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .container { max-width: 600px; margin: 0 auto; }
+        .form-group { margin: 15px 0; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; }
+        input, select, textarea { width: 100%; padding: 8px; margin-bottom: 10px; }
+        button { background: #007bff; color: white; padding: 10px 20px; border: none; cursor: pointer; }
+        button:hover { background: #0056b3; }
+        .result { margin: 20px 0; padding: 15px; border-radius: 5px; }
+        .success { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+        .info { background: #d1ecf1; color: #0c5460; border: 1px solid #bee5eb; }
+        #documentsTable { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        #documentsTable th, #documentsTable td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        #documentsTable th { background: #f2f2f2; }
+        .status-badge { padding: 4px 8px; border-radius: 4px; color: white; font-size: 12px; }
+        .pending { background: #ffc107; }
+        .verified { background: #28a745; }
+        .rejected { background: #dc3545; }
+        .under-review { background: #17a2b8; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Document Upload & Verification System Test</h1>
+        
+        <!-- Test Server Connection -->
+        <div class="form-group">
+            <button onclick="testConnection()">Test Server Connection</button>
+        </div>
+        
+        <!-- Upload Form -->
+        <form id="uploadForm" enctype="multipart/form-data">
+            <h2>Upload Document</h2>
+            
+            <div class="form-group">
+                <label>Bidder Name:</label>
+                <input type="text" id="bidderName" value="John Doe Test" required>
+            </div>
+            
+            <div class="form-group">
+                <label>Bidder Email:</label>
+                <input type="email" id="bidderEmail" value="john.doe@test.com" required>
+            </div>
+            
+            <div class="form-group">
+                <label>Document Type:</label>
+                <select id="documentType" required>
+                    <option value="PASSPORT">Passport</option>
+                    <option value="DRIVERS_LICENSE">Driver's License</option>
+                    <option value="NATIONAL_ID">National ID</option>
+                    <option value="BANK_STATEMENT">Bank Statement</option>
+                    <option value="UTILITY_BILL">Utility Bill</option>
+                    <option value="OTHER">Other</option>
+                </select>
+            </div>
+            
+            <div class="form-group">
+                <label>Session ID:</label>
+                <input type="text" id="sessionId" value="test-session-123" required>
+            </div>
+            
+            <div class="form-group">
+                <label>Select File:</label>
+                <input type="file" id="fileInput" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" required>
+            </div>
+            
+            <button type="submit">Upload Document</button>
+        </form>
+        
+        <!-- Results -->
+        <div id="results"></div>
+        
+        <!-- Admin Panel -->
+        <h2>Admin Panel</h2>
+        <div class="form-group">
+            <button onclick="loadAllDocuments()">Load All Documents</button>
+            <button onclick="loadPendingDocuments()">Load Pending Documents</button>
+        </div>
+        
+        <!-- Documents Table -->
+        <table id="documentsTable" style="display:none;">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Bidder</th>
+                    <th>Type</th>
+                    <th>Status</th>
+                    <th>Uploaded</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+        
+        <!-- Verify Form -->
+        <div id="verifyForm" style="display:none;">
+            <h3>Verify Document</h3>
+            <input type="hidden" id="verifyDocId">
+            <div class="form-group">
+                <label>Status:</label>
+                <select id="verifyStatus">
+                    <option value="VERIFIED">Verified</option>
+                    <option value="REJECTED">Rejected</option>
+                    <option value="UNDER_REVIEW">Under Review</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Admin Notes:</label>
+                <textarea id="adminNotes" rows="3" placeholder="Add notes..."></textarea>
+            </div>
+            <button onclick="verifyDocument()">Update Status</button>
+            <button onclick="cancelVerify()">Cancel</button>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = 'http://localhost:3001';
+
+        function showResult(message, type = 'info') {
+            const results = document.getElementById('results');
+            results.innerHTML = `<div class="result ${type}">${message}</div>`;
+        }
+
+        async function testConnection() {
+            try {
+                const response = await fetch(`${API_BASE}/test`);
+                const data = await response.text();
+                showResult(`✅ Server connected successfully! Response: ${data}`, 'success');
+            } catch (error) {
+                showResult(`❌ Server connection failed: ${error.message}`, 'error');
+            }
+        }
+
+        document.getElementById('uploadForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const formData = new FormData();
+            formData.append('bidderName', document.getElementById('bidderName').value);
+            formData.append('bidderEmail', document.getElementById('bidderEmail').value);
+            formData.append('documentType', document.getElementById('documentType').value);
+            formData.append('sessionId', document.getElementById('sessionId').value);
+            formData.append('file', document.getElementById('fileInput').files[0]);
+
+            try {
+                showResult('📤 Uploading document...', 'info');
+                const response = await fetch(`${API_BASE}/documents/upload-simple`, {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (response.ok) {
+                    const result = await response.json();
+                    showResult(`✅ Document uploaded successfully! ID: ${result.id}`, 'success');
+                    loadAllDocuments(); // Refresh the list
+                } else {
+                    const error = await response.text();
+                    showResult(`❌ Upload failed: ${error}`, 'error');
+                }
+            } catch (error) {
+                showResult(`❌ Upload error: ${error.message}`, 'error');
+            }
+        });
+
+        async function loadAllDocuments() {
+            try {
+                showResult('📋 Loading all documents...', 'info');
+                const response = await fetch(`${API_BASE}/documents/all-for-admin`);
+                const documents = await response.json();
+                displayDocuments(documents);
+                showResult(`✅ Loaded ${documents.length} documents`, 'success');
+            } catch (error) {
+                showResult(`❌ Failed to load documents: ${error.message}`, 'error');
+            }
+        }
+
+        async function loadPendingDocuments() {
+            try {
+                showResult('⏳ Loading pending documents...', 'info');
+                const response = await fetch(`${API_BASE}/documents/pending`);
+                const documents = await response.json();
+                displayDocuments(documents);
+                showResult(`✅ Loaded ${documents.length} pending documents`, 'success');
+            } catch (error) {
+                showResult(`❌ Failed to load pending documents: ${error.message}`, 'error');
+            }
+        }
+
+        function displayDocuments(documents) {
+            const table = document.getElementById('documentsTable');
+            const tbody = table.querySelector('tbody');
+            tbody.innerHTML = '';
+
+            if (documents.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6">No documents found</td></tr>';
+            } else {
+                documents.forEach(doc => {
+                    const row = tbody.insertRow();
+                    row.innerHTML = `
+                        <td>${doc.id}</td>
+                        <td>${doc.bidderName}<br><small>${doc.bidderEmail}</small></td>
+                        <td>${doc.documentType}</td>
+                        <td><span class="status-badge ${getStatusClass(doc.verificationStatus)}">${doc.verificationStatus}</span></td>
+                        <td>${new Date(doc.createdAt).toLocaleString()}</td>
+                        <td>
+                            <button onclick="showVerifyForm('${doc.id}')" style="font-size: 12px; padding: 4px 8px;">Verify</button>
+                            <button onclick="downloadDocument('${doc.id}', '${doc.originalName}')" style="font-size: 12px; padding: 4px 8px;">Download</button>
+                        </td>
+                    `;
+                });
+            }
+
+            table.style.display = 'table';
+        }
+
+        function getStatusClass(status) {
+            switch (status) {
+                case 'PENDING': return 'pending';
+                case 'VERIFIED': return 'verified';
+                case 'REJECTED': return 'rejected';
+                case 'UNDER_REVIEW': return 'under-review';
+                default: return 'pending';
+            }
+        }
+
+        function showVerifyForm(docId) {
+            document.getElementById('verifyDocId').value = docId;
+            document.getElementById('verifyForm').style.display = 'block';
+        }
+
+        function cancelVerify() {
+            document.getElementById('verifyForm').style.display = 'none';
+        }
+
+        async function verifyDocument() {
+            const docId = document.getElementById('verifyDocId').value;
+            const status = document.getElementById('verifyStatus').value;
+            const notes = document.getElementById('adminNotes').value;
+
+            try {
+                const response = await fetch(`${API_BASE}/documents/${docId}/verify`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        verificationStatus: status,
+                        adminNotes: notes
+                    })
+                });
+
+                if (response.ok) {
+                    const result = await response.json();
+                    showResult(`✅ Document ${docId} updated to ${status}`, 'success');
+                    cancelVerify();
+                    loadAllDocuments(); // Refresh the list
+                } else {
+                    const error = await response.text();
+                    showResult(`❌ Verification failed: ${error}`, 'error');
+                }
+            } catch (error) {
+                showResult(`❌ Verification error: ${error.message}`, 'error');
+            }
+        }
+
+        async function downloadDocument(docId, filename) {
+            try {
+                const response = await fetch(`${API_BASE}/documents/${docId}/download`);
+                if (response.ok) {
+                    const blob = await response.blob();
+                    const url = window.URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.style.display = 'none';
+                    a.href = url;
+                    a.download = filename;
+                    document.body.appendChild(a);
+                    a.click();
+                    window.URL.revokeObjectURL(url);
+                    showResult(`✅ Document downloaded: ${filename}`, 'success');
+                } else {
+                    showResult(`❌ Download failed`, 'error');
+                }
+            } catch (error) {
+                showResult(`❌ Download error: ${error.message}`, 'error');
+            }
+        }
+
+        // Test connection on page load
+        window.onload = () => {
+            testConnection();
+        };
+    </script>
+</body>
+</html>

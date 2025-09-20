@@ -1,0 +1,182 @@
+
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model BidSession {
+  id              String        @id @default(uuid())
+  title           String
+  description     String?
+
+  category        String?
+  maxBidders      Int?          // Maximum number of bidders allowed
+  basePrice       Float?
+  maxPrice        Float?        // Maximum price limit for bids
+  timeLimit       Int?
+  turnTime        Int?
+  bidLimitPerUser Int?
+  status          SessionStatus @default(PENDING)
+  startTime       DateTime?     // When session was started (becomes active)
+  endTime         DateTime?     // When session was completed/ended
+         // Admin can add notes when stopping session
+  totalBids       Int           @default(0)  // Analytics: total bids received
+  totalBidders    Int           @default(0)  // Analytics: total unique bidders
+  lowestBid       Float?        // Analytics: lowest bid amount
+  highestBid      Float?        // Analytics: highest bid amount
+  averageBid      Float?        // Analytics: average bid amount
+  winningBidId    String?       // Reference to winning bid
+  finalWinnerId   String?       // Final winner after document verification
+  documentVerificationRequired Boolean @default(false) // Whether session requires document verification
+  bidders         Bidder[]
+  bids            Bid[]
+  inviteLinks     InviteLink[]
+  documentRequests DocumentRequest[] // Document requests for top bidders
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+}
+
+model RegisteredBidder {
+  id                    String             @id @default(uuid())
+  name                  String
+  email                 String             @unique
+  phone                 String
+  password              String?            // Hashed password for JWT auth
+  verified              Boolean            @default(false)  // Overall verification status
+  verificationStatus    VerificationStatus @default(PENDING) // Document verification status
+  documents             Document[]         // Uploaded documents
+  documentRequests      DocumentRequest[]  // Document requests for sessions
+  bidders               Bidder[]
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+}
+
+model Bidder {
+  id                 String            @id @default(uuid())
+  registeredBidderId String?
+  sessionId          String
+  name               String            // Store bidder name for this session
+  email              String            // Store bidder email
+  phone              String?           // Store bidder phone
+  companyName        String?           // Store company name
+  gstNumber          String?           // Store GST number
+  panNumber          String?           // Store PAN number
+  verified           Boolean           @default(false)
+  joinedAt           DateTime          @default(now())  // When bidder joined session
+  lastBidAt          DateTime?         // Last bid timestamp
+  totalBids          Int               @default(0)      // Total bids by this bidder
+  registeredBidder   RegisteredBidder? @relation(fields: [registeredBidderId], references: [id])
+  session            BidSession        @relation(fields: [sessionId], references: [id])
+  bids               Bid[]
+  inviteLinks        InviteLink[]     
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  @@unique([registeredBidderId, sessionId])
+}
+
+model Bid {
+  id          String     @id @default(uuid())
+  amount      Float
+  proposal    String?    // Bid proposal/description
+  timestamp   DateTime   @default(now())
+  isWinning   Boolean    @default(false)  // Mark if this is the winning bid
+  rank        Int?       // Rank of this bid (1 = lowest/best, 2 = second lowest, etc.)
+  bidder      Bidder     @relation(fields: [bidderId], references: [id])
+  bidderId    String
+  session     BidSession @relation(fields: [sessionId], references: [id])
+  sessionId   String
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+}
+
+model InviteLink {
+  id        String     @id @default(uuid())
+  token     String     @unique
+  expiresAt DateTime
+  used      Boolean    @default(false)
+  bidder    Bidder     @relation(fields: [bidderId], references: [id])
+  bidderId  String
+  session   BidSession @relation(fields: [sessionId], references: [id])
+  sessionId String
+}
+
+// New models for document verification system
+model Document {
+  id                String              @id @default(uuid())
+  fileName          String
+  originalName      String
+  filePath          String
+  fileSize          Int
+  mimeType          String
+  documentType      DocumentType
+  uploadedBy        String              // RegisteredBidder ID
+  registeredBidder  RegisteredBidder    @relation(fields: [uploadedBy], references: [id])
+  documentRequest   DocumentRequest?    @relation(fields: [requestId], references: [id])
+  requestId         String?
+  verificationStatus VerificationStatus @default(PENDING)
+  adminNotes        String?             // Admin verification notes
+  verifiedBy        String?             // Admin who verified
+  verifiedAt        DateTime?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+}
+
+model DocumentRequest {
+  id                String              @id @default(uuid())
+  sessionId         String
+  registeredBidderId String
+  rank              Int                 // Bidder's rank in the session (1-10)
+  lowestBidAmount   Float               // Their lowest bid amount
+  requestStatus     RequestStatus       @default(PENDING)
+  documentsUploaded Boolean             @default(false)
+  deadline          DateTime            // Deadline to upload documents
+  session           BidSession          @relation(fields: [sessionId], references: [id])
+  registeredBidder  RegisteredBidder    @relation(fields: [registeredBidderId], references: [id])
+  documents         Document[]
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  @@unique([sessionId, registeredBidderId])
+}
+
+enum SessionStatus {
+  PENDING
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+  UNDER_REVIEW
+}
+
+enum DocumentType {
+  PAN_CARD
+  GST_CERTIFICATE
+  COMPANY_REGISTRATION
+  BANK_STATEMENT
+  ADDRESS_PROOF
+  OTHER
+}
+
+enum RequestStatus {
+  PENDING
+  DOCUMENTS_UPLOADED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+}
